@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日の出・日の入りコンパス</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#eceafd;--surface:#f8f7ff;--ink:#1f1b4d;--muted:#6b67a3;--primary:#5b4bdb;--primary-strong:#4332b8;--accent:#f2a93b;--danger:#d93a40;--s2:#8b5cf6}
+@media (prefers-color-scheme:dark){:root{--bg:#0d0b26;--surface:#171442;--ink:#ece9ff;--muted:#9a96d6;--primary:#8b7dff;--primary-strong:#a89cff;--accent:#ffc65c;--danger:#ff6b70;--s2:#b08cff;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Maru Gothic ProN","Yu Gothic",system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:16px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+h1,.wide{grid-column:1/-1;margin:0}
+h1{font-size:1.4rem}
+section{background:var(--surface);border-radius:12px;padding:12px}
+.inputs{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+label{font-size:.8rem;color:var(--muted);display:grid;gap:2px}
+input,select,button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--muted);border-radius:8px;padding:6px;width:9.5em}
+input[type=range]{width:100%;accent-color:var(--primary);border:0}
+button{background:var(--primary);border-color:var(--primary);color:var(--surface);cursor:pointer}
+.times{display:flex;justify-content:space-around;text-align:center}
+.times b{display:block;font-size:2.2rem}
+svg{display:block;width:100%;max-width:400px;margin:auto}
+svg text{fill:var(--muted);font-size:13px;text-anchor:middle;dominant-baseline:middle}
+#map{height:400px;border-radius:8px}
+#msg{color:var(--danger);font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<h1>日の出・日の入りコンパス</h1>
+<section class="wide">
+  <div class="inputs">
+    <label>地点を選ぶ<select id="place"><option value="">選択…</option></select></label>
+    <label>緯度<input id="lat" type="number" step="any" min="-90" max="90" value="35.6812"></label>
+    <label>経度<input id="lng" type="number" step="any" min="-180" max="180" value="139.7671"></label>
+    <label>標高 (m)<input id="alt" type="number" step="any" value="3"></label>
+    <label>日付<input id="date" type="date"></label>
+    <button id="here">現在地を使う</button>
+  </div>
+  <div id="msg" role="status"></div>
+</section>
+<section class="wide times">
+  <div>日の出<b id="rise"></b><span id="riseAz"></span></div>
+  <div>日の入り<b id="set"></b><span id="setAz"></span></div>
+</section>
+<section>
+  <svg id="dial" viewBox="0 0 300 300" role="img" aria-label="太陽の通り道と方角"></svg>
+  <label><span id="now"></span><input id="time" type="range" min="0" max="1439"></label>
+</section>
+<section><div id="map"></div></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), R=Math.PI/180;
+
+// 太陽の高度と方位角（北=0°、時計回り）
+function sun(ms,lat,lng){
+  const d=ms/864e5-10957.5, M=R*(357.5291+.98560028*d);
+  const L=M+R*(1.9148*Math.sin(M)+.02*Math.sin(2*M)+.0003*Math.sin(3*M)+102.9372)+Math.PI;
+  const e=R*23.4397, dec=Math.asin(Math.sin(e)*Math.sin(L));
+  const H=R*(280.16+360.9856235*d+lng)-Math.atan2(Math.sin(L)*Math.cos(e),Math.cos(L));
+  const p=lat*R;
+  return {
+    alt:Math.asin(Math.sin(p)*Math.sin(dec)+Math.cos(p)*Math.cos(dec)*Math.cos(H))/R,
+    az:(Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(p)-Math.tan(dec)*Math.cos(p))/R+540)%360
+  };
+}
+
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(Math.floor(m%60)).padStart(2,'0');
+const DIR='北,北北東,北東,東北東,東,東南東,南東,南南東,南,南南西,南西,西南西,西,西北西,北西,北北西'.split(',');
+const azText=a=>a==null?'':DIR[Math.round(a/22.5)%16]+' '+a.toFixed(1)+'°';
+const xy=(az,r)=>[150+r*Math.sin(az*R),150-r*Math.cos(az*R)];
+
+let map,marker,lines;
+if(window.L){
+  map=L.map('map').setView([35.6812,139.7671],12);
+  L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',
+    {maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).on('tileerror',()=>{$('map').parentElement.hidden=true;$('msg').textContent='地図が読み込めないので非表示にしたよ。方角はコンパス図で確認してね。'}).addTo(map);
+  marker=L.marker([35.6812,139.7671]).addTo(map);
+  lines=L.layerGroup().addTo(map);
+  map.on('click',e=>{const p=e.latlng.wrap();setPlace(p.lat,p.lng)});
+  map.on('zoomend',draw);
+}else $('map').parentElement.hidden=true;
+
+function draw(){
+  const lat=parseFloat($('lat').value), lng=parseFloat($('lng').value);
+  if(!(Math.abs(lat)<=90&&Math.abs(lng)<=180)||!$('date').value){$('msg').textContent='緯度・経度・日付を確認してね。';return}
+  const h=Math.max(0,parseFloat($('alt').value)||0);
+  const horizon=-0.833-2.076*Math.sqrt(h)/60; // 大気差・太陽の半径・標高による地平線の下がり
+  const start=Date.parse($('date').value+'T00:00:00+09:00');
+  const at=m=>sun(start+m*6e4,lat,lng);
+  let rise=null,set=null,path='',pen='M',prev=at(0);
+  for(let m=1;m<=1440;m++){
+    const s=at(m), a=prev.alt-horizon, b=s.alt-horizon;
+    if((a<0)!==(b<0)){
+      const t=m-1+a/(a-b), ev={t,az:at(t).az};
+      if(a<0)rise=ev;else set=ev;
+    }
+    if(b>=0){path+=pen+xy(s.az,120*(90-Math.max(0,s.alt))/90).join(' ');pen='L'}else pen='M';
+    prev=s;
+  }
+  for(const [id,ev] of [['rise',rise],['set',set]]){
+    $(id).textContent=ev?hm(ev.t):'なし';
+    $(id+'Az').textContent=azText(ev&&ev.az);
+  }
+
+  const m=+$('time').value, now=at(m), up=now.alt>=horizon;
+  $('now').textContent=`${hm(m)} 高度 ${now.alt.toFixed(1)}° ／ ${azText(now.az)}`;
+  const ray=(az,c,r=120)=>`<line x1="150" y1="150" x2="${xy(az,r)[0]}" y2="${xy(az,r)[1]}" style="stroke:var(${c});stroke-width:3"/>`;
+  const p=xy(now.az,120*(90-Math.max(0,now.alt))/90);
+  $('dial').innerHTML=
+    [120,80,40].map(r=>`<circle cx="150" cy="150" r="${r}" style="fill:none;stroke:var(--muted);opacity:.4"/>`).join('')+
+    ['北','東','南','西'].map((t,i)=>`<text x="${xy(i*90,137)[0]}" y="${xy(i*90,137)[1]}">${t}</text>`).join('')+
+    (rise?ray(rise.az,'--accent'):'')+(set?ray(set.az,'--s2'):'')+
+    `<path d="${path}" style="fill:none;stroke:var(--primary);stroke-width:2;stroke-dasharray:5 4"/>`+
+    `<circle cx="${p[0]}" cy="${p[1]}" r="9" style="fill:var(${up?'--accent':'--muted'})"/>`;
+
+  if(!map)return;
+  lines.clearLayers(); marker.setLatLng([lat,lng]);
+  const c=map.latLngToContainerPoint([lat,lng]), len=Math.min(map.getSize().x,map.getSize().y)*.42;
+  const line=(az,color,label)=>{
+    const end=map.containerPointToLatLng([c.x+len*Math.sin(az*R),c.y-len*Math.cos(az*R)]);
+    L.polyline([[lat,lng],end],{color,weight:4}).bindTooltip(label,{permanent:true}).addTo(lines);
+  };
+  if(rise)line(rise.az,'#f2a93b','日の出');
+  if(set)line(set.az,'#8b5cf6','日の入り');
+  if(up)line(now.az,'#5b4bdb','現在の太陽');
+}
+
+async function setPlace(lat,lng){
+  $('lat').value=lat.toFixed(5); $('lng').value=lng.toFixed(5);
+  $('msg').textContent='';
+  if(map)map.panTo([lat,lng],{animate:false});
+  draw();
+  const key=$('lat').value+$('lng').value;
+  try{
+    const r=await fetch(`https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php?lon=${lng}&lat=${lat}&outtype=JSON`);
+    const e=(await r.json()).elevation;
+    if(key!==$('lat').value+$('lng').value)return;
+    if(typeof e!=='number')throw 0;
+    $('alt').value=e; draw();
+  }catch{$('msg').textContent='標高を取得できなかったので、手で入力してね。'}
+}
+
+// 代表地点（緯度, 経度, おおよその標高m）
+const PLACES={札幌:[43.0687,141.3508,17],仙台:[38.2601,140.8824,40],東京:[35.6812,139.7671,3],名古屋:[35.1709,136.8815,3],大阪:[34.7025,135.4959,2],広島:[34.3978,132.4754,3],福岡:[33.5902,130.4207,3],那覇:[26.2124,127.6809,5],富士山頂:[35.3606,138.7274,3776]};
+for(const n in PLACES)$('place').add(new Option(n,n));
+$('place').onchange=()=>{
+  const v=PLACES[$('place').value];
+  if(!v)return;
+  [$('lat').value,$('lng').value,$('alt').value]=v;
+  $('msg').textContent='';
+  if(map)map.panTo([v[0],v[1]],{animate:false});
+  draw();
+};
+
+$('here').onclick=()=>{
+  if(!navigator.geolocation){$('msg').textContent='この環境では現在地を使えないよ。';return}
+  navigator.geolocation.getCurrentPosition(
+    p=>setPlace(p.coords.latitude,p.coords.longitude),
+    ()=>$('msg').textContent='現在地を取得できなかったよ。位置情報の許可を確認してね。');
+};
+const jst=new Date(Date.now()+9*36e5);
+$('date').value=jst.toISOString().slice(0,10);
+$('time').value=jst.getUTCHours()*60+jst.getUTCMinutes();
+for(const id of ['date','time','alt'])$(id).oninput=draw;
+for(const id of ['lat','lng'])$(id).onchange=()=>setPlace(+$('lat').value||0,+$('lng').value||0);
+draw();
+</script>
+</body>
+</html>
