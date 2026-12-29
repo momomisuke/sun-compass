@@ -1,0 +1,128 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>太陽撮影サポート</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#eceafd;color:#1f1b4d}
+main{display:flex;flex-direction:column;gap:10px;padding:10px;box-sizing:border-box}
+#map{height:60vh;border-radius:10px}
+.card{background:#f8f7ff;border-radius:10px;padding:10px;display:flex;flex-wrap:wrap;gap:8px}
+label{font-size:.8rem;display:grid}input,select,button{font:inherit;padding:5px;max-width:11em}
+button{background:#5b4bdb;color:#fff;border:0;border-radius:8px}
+#list button{display:block;width:100%;max-width:none;margin:3px 0;text-align:left;background:#fff;color:#1f1b4d}
+svg{width:100%;border-radius:8px;background:#e8a466}
+@media(min-width:900px) and (orientation:landscape){main{display:grid;grid-template-columns:360px 1fr;height:100dvh}#side{overflow:auto;min-height:0}#map{height:100%;order:2}}
+</style></head><body><main>
+<div id="side">
+<a href="./">← 日の出コンパス</a><h2>太陽撮影サポート</h2>
+<div class="card">
+<label>ターゲット<select id="tg"></select></label>
+<label>先端の標高(m)<input id="H" type="number"></label>
+<label>撮影地の高さ(m)<input id="h" type="number" value="10"></label>
+<label>地図タップで指定<select id="tap"><option value="me">撮影地</option><option value="tg">ターゲット</option></select></label>
+<label>重なり方<select id="mode"><option value="1">先端に乗る</option><option value="0">中心が先端</option><option value="-1">先端のすぐ下</option></select></label>
+<label>許容ずれ<select id="tol"><option value="0.15">厳しめ 0.15°</option><option value="0.3" selected>標準 0.3°</option><option value="1">ゆるめ 1°</option></select></label>
+<label>開始日<input id="date" type="date"></label>
+<label>焦点距離(35mm換算)<input id="f" type="number" value="300" min="14"></label>
+<button id="find">重なる日を検索（1年）</button><button id="rev">この日の撮影地を逆引き</button>
+</div>
+<p id="info"></p>
+<svg id="pv" viewBox="0 0 360 240" role="img" aria-label="完成予想図"></svg>
+<div id="list"></div>
+<p><small>計算上の予測（建物・地形・雲は考慮なし）。太陽を直接見たり、光学ファインダーでのぞいたりしないでね。</small></p>
+</div>
+<div id="map"></div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),R=Math.PI/180,E=6371000,SR=.266;
+const T={東京タワー:[35.65858,139.745433,351],東京スカイツリー:[35.710063,139.8107,636],富士山頂:[35.360556,138.727778,3776],自由指定:null};
+for(const n in T)$('tg').add(new Option(n,n));
+let me=[35.655,139.795],tg=T.東京タワー.slice(0,2);
+$('H').value=351;$('date').value=new Date(Date.now()+324e5).toISOString().slice(0,10);
+
+function sun(ms,[lat,lng]){
+ const d=ms/864e5-10957.5,M=R*(357.5291+.98560028*d),L=M+R*(1.9148*Math.sin(M)+.02*Math.sin(2*M)+102.9372)+Math.PI,e=R*23.4397,
+ dec=Math.asin(Math.sin(e)*Math.sin(L)),H=R*(280.16+360.9856235*d+lng)-Math.atan2(Math.sin(L)*Math.cos(e),Math.cos(L)),p=lat*R;
+ let a=Math.asin(Math.sin(p)*Math.sin(dec)+Math.cos(p)*Math.cos(dec)*Math.cos(H))/R;
+ if(a>-1)a+=1.02/Math.tan((a+10.3/(a+5.11))*R)/60; // 大気差
+ return{alt:a,az:(Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(p)-Math.tan(dec)*Math.cos(p))/R+540)%360};
+}
+const dist=(a,b)=>L.latLng(a).distanceTo(b);
+const bear=([a,b],[c,d])=>{const y=Math.sin((d-b)*R)*Math.cos(c*R),x=Math.cos(a*R)*Math.sin(c*R)-Math.sin(a*R)*Math.cos(c*R)*Math.cos((d-b)*R);return(Math.atan2(y,x)/R+360)%360};
+const move=([a,b],az,m)=>{const k=m/E/R;return[a+k*Math.cos(az*R),b+k*Math.sin(az*R)/Math.cos(a*R)]};
+const elev=(H,d)=>Math.atan((H-$('h').value)/d-.87*d/2/E)/R; // 地球の丸み込み
+function distFor(a){ // 先端が高度aに見える距離
+ let lo=30,hi=2e5;const H=+$('H').value;
+ if(a>elev(H,lo)||a<elev(H,hi))return null;
+ for(let i=0;i<40;i++){const m=(lo+hi)/2;elev(H,m)>a?lo=m:hi=m}
+ return lo;
+}
+const jst=(ms,o)=>new Date(ms).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',...o});
+const clock=ms=>jst(ms,{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+const map=L.map('map').setView([35.66,139.77],13),layer=L.layerGroup();
+const base={};for(const[n,id,x]of[['淡色','pale','png'],['標準','std','png'],['写真','seamlessphoto','jpg']])
+ base[n]=L.tileLayer(`https://cyberjapandata.gsi.go.jp/xyz/${id}/{z}/{x}/{y}.${x}`,{maxZoom:18,attribution:'出典：<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'});
+base.淡色.addTo(map);L.control.layers(base).addTo(map);layer.addTo(map);
+
+function draw(spot){
+ layer.clearLayers();
+ L.circleMarker(tg,{color:'#ff0033',radius:8}).bindTooltip('ターゲット').addTo(layer);
+ L.circleMarker(me,{color:'#0057ff',radius:8}).bindTooltip('撮影地').addTo(layer);
+ L.polyline([me,tg],{color:'#ff6d00',weight:4}).addTo(layer);
+ const d=dist(me,tg),az=bear(me,tg),a=elev(+$('H').value,d);
+ $('info').textContent=`距離 ${(d/1000).toFixed(2)}km／方角 ${az.toFixed(1)}°／先端の見上げ角 ${a.toFixed(2)}°`;
+ preview(spot||{alt:a+ +$('mode').value*SR,az});
+}
+function preview(s){ // 完成予想図
+ const d=dist(me,tg),az=bear(me,tg),H=+$('H').value,top=elev(H,d),f=Math.max(14,$('f').value),k=360*f/36*R;
+ const name=$('tg').value,ground=name==='富士山頂'?1000:name==='自由指定'?0:10;
+ const base=120+(top-elev(ground,d))*k,w=name==='富士山頂'?(base-120)*2.5:(base-120)*.14;
+ const x=180+(((s.az-az+540)%360)-180)*Math.cos(s.alt*R)*k,y=120-(s.alt-top)*k;
+ $('pv').innerHTML=`<circle cx="${x}" cy="${y}" r="${SR*k}" fill="#fffbe8"/><path d="M180 120L${180+w} ${base}H${180-w}Z" fill="#3a1f14"/>`;
+}
+$('find').onclick=()=>{
+ const az=bear(me,tg),want=elev(+$('H').value,dist(me,tg))+ +$('mode').value*SR,d0=dist(me,tg),start=Date.parse($('date').value+'T00:00+09:00');
+ const diff=t=>((sun(t,me).az-az+540)%360)-180,out=[];
+ for(let n=0;n<366;n++){
+  const day=start+n*864e5;let p=diff(day);
+  for(let m=10;m<=1440;m+=10){
+   const q=diff(day+m*6e4);
+   if(p*q<=0&&Math.abs(p-q)<90){
+    let lo=day+(m-10)*6e4,hi=day+m*6e4;
+    for(let i=0;i<20;i++){const c=(lo+hi)/2;diff(c)*p>0?lo=c:hi=c}
+    const s=sun(lo,me),err=s.alt-want;
+    if(Math.abs(err)<=+$('tol').value)out.push({t:lo,s,err});
+   }
+   p=q;
+  }
+ }
+ $('list').innerHTML=out.length?`<b>${out.length}件（押すと予想図）</b>`:'該当なし。許容ずれや撮影地を変えてみてね。';
+ for(const o of out){
+  const b=document.createElement('button'),exact=distFor(o.s.alt- +$('mode').value*SR),gap=exact&&exact-d0;
+  b.textContent=`${jst(o.t,{year:'numeric',month:'numeric',day:'numeric',weekday:'short'})} ${clock(o.t)}　高さのずれ ${o.err.toFixed(2)}°`
+   +(exact?`　ぴったりは約${Math.abs(gap).toFixed(0)}m${gap>0?'後ろ':'前'}`:'')+`　左右の許容 ±${(d0*Math.tan(SR/2*R)).toFixed(0)}m`;
+  b.onclick=()=>{draw(o.s);$('pv').scrollIntoView({block:'nearest'})};
+  $('list').append(b);
+ }
+};
+$('rev').onclick=()=>{
+ const start=Date.parse($('date').value+'T00:00+09:00'),runs=[[],[]];
+ for(let m=0;m<1440;m++){
+  const t=start+m*6e4,s=sun(t,tg),d=s.alt>0&&distFor(s.alt- +$('mode').value*SR);
+  if(d)runs[m<720?0:1].push({t,p:move(tg,s.az+180,d)});
+ }
+ draw();
+ const all=runs.flat();
+ if(!all.length){$('list').textContent='この日は該当する撮影地がないよ。';return}
+ for(const r of runs.filter(r=>r.length)){
+  L.polyline(r.map(o=>o.p),{color:'#d000ff',weight:5}).addTo(layer);
+  r.filter((o,i)=>i%10===0).forEach(o=>L.circleMarker(o.p,{color:'#d000ff',radius:5}).bindTooltip(clock(o.t)).on('click',()=>{me=o.p;draw()}).addTo(layer));
+ }
+ map.fitBounds(all.map(o=>o.p));
+ $('list').textContent='紫の線が撮影地の候補。点を押すと時刻が出て、撮影地になるよ。';
+};
+map.on('click',e=>{const p=[e.latlng.lat,e.latlng.lng];if($('tap').value==='me')me=p;else{tg=p;$('tg').value='自由指定'}draw()});
+$('tg').onchange=()=>{const v=T[$('tg').value];if(v){tg=v.slice(0,2);$('H').value=v[2];map.setView(tg,13)}else $('tap').value='tg';$('list').textContent='';draw()};
+for(const i of['H','h','mode','f'])$(i).oninput=()=>draw();
+draw();
+</script></body></html>
