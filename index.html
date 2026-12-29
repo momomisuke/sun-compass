@@ -41,6 +41,12 @@ td,th{padding:4px}th{color:var(--muted);font-weight:normal;font-size:.85rem}
   #map{height:100%}
   input,select,button{width:8.7em}
 }
+:root{--rise:#ff6d00;--set:#d000ff;--now:#ff0033}
+.leaflet-control-layers{color:#111}
+.leaflet-control-layers input{width:auto}
+.leaflet-control-layers label{display:block;color:#111;font-size:.9rem;padding:3px 0}
+.tag{font-weight:bold;border:3px solid}
+.tag.rise{border-color:var(--rise)}.tag.set{border-color:var(--set)}.tag.now{border-color:var(--now)}
 </style>
 </head>
 <body>
@@ -102,8 +108,20 @@ const xy=(az,r)=>[150+r*Math.sin(az*R),150-r*Math.cos(az*R)];
 let map,marker,lines,tiles=false;
 if(window.L){
   map=L.map('map').setView([35.6812,139.7671],12);
-  L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',
-    {maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).on('tileload',()=>tiles=true).on('tileerror',()=>{if(tiles)return;$('map').parentElement.hidden=true;$('msg').textContent='地図が読み込めないので非表示にしたよ。方角はコンパス図で確認してね。'}).addTo(map);
+  const base={};
+  for(const [name,id,max,ext,extra] of [
+    ['淡色','pale',18],['標準','std',18],['白地図','blank',14],
+    ['写真','seamlessphoto',18,'jpg','、Landsat8画像（GSI,TSIC,GEO Grid/AIST）、Landsat8画像（courtesy of USGS）、海底地形（GEBCO）'],
+    ['色別標高図','relief',15,'png','、海域部は海上保安庁海洋情報部の資料を使用して作成'],
+    ['陰影起伏図','hillshademap',16]
+  ]){
+    base[name]=L.tileLayer(`https://cyberjapandata.gsi.go.jp/xyz/${id}/{z}/{x}/{y}.${ext||'png'}`,
+      {maxZoom:18,maxNativeZoom:max,attribution:'出典：<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'+(extra||'')})
+      .on('tileload',()=>tiles=true)
+      .on('tileerror',()=>{if(tiles)return;$('map').parentElement.hidden=true;$('msg').textContent='地図が読み込めないので非表示にしたよ。方角はコンパス図で確認してね。'});
+  }
+  base['淡色'].addTo(map);
+  L.control.layers(base,null,{collapsed:false}).addTo(map);
   marker=L.marker([35.6812,139.7671]).addTo(map);
   lines=L.layerGroup().addTo(map);
   map.on('click',e=>{const p=e.latlng.wrap();setPlace(p.lat,p.lng)});
@@ -148,21 +166,23 @@ function draw(){
   $('dial').innerHTML=
     [120,80,40].map(r=>`<circle cx="150" cy="150" r="${r}" style="fill:none;stroke:var(--muted);opacity:.4"/>`).join('')+
     ['北','東','南','西'].map((t,i)=>`<text x="${xy(i*90,137)[0]}" y="${xy(i*90,137)[1]}">${t}</text>`).join('')+
-    (rise?ray(rise.az,'--accent'):'')+(set?ray(set.az,'--s2'):'')+
-    `<path d="${path}" style="fill:none;stroke:var(--primary);stroke-width:2;stroke-dasharray:5 4"/>`+
-    `<circle cx="${p[0]}" cy="${p[1]}" r="9" style="fill:var(${up?'--accent':'--muted'})"/>`;
+    (rise?ray(rise.az,'--rise'):'')+(set?ray(set.az,'--set'):'')+
+    `<path d="${path}" style="fill:none;stroke:var(--now);stroke-width:2;stroke-dasharray:5 4"/>`+
+    `<circle cx="${p[0]}" cy="${p[1]}" r="9" style="fill:var(${up?'--now':'--muted'})"/>`;
 
   if(!map)return;
   lines.clearLayers(); marker.setLatLng([lat,lng]);
   const c=map.latLngToContainerPoint([lat,lng]), len=Math.min(map.getSize().x,map.getSize().y)*.4;
-  const line=(az,color,label,k=1)=>{
+  const line=(az,key,label,k=1)=>{
     const end=map.containerPointToLatLng([c.x+len*k*Math.sin(az*R),c.y-len*k*Math.cos(az*R)]);
-    L.polyline([[lat,lng],end],{color,weight:4}).addTo(lines);
-    L.tooltip({permanent:true,direction:'center',className:'tag'}).setLatLng(end).setContent(label).addTo(lines);
+    const color=getComputedStyle(document.documentElement).getPropertyValue('--'+key).trim();
+    L.polyline([[lat,lng],end],{color:'#fff',weight:10}).addTo(lines);
+    L.polyline([[lat,lng],end],{color,weight:5}).addTo(lines);
+    L.tooltip({permanent:true,direction:'center',className:'tag '+key}).setLatLng(end).setContent(label).addTo(lines);
   };
-  if(rise)line(rise.az,'#f2a93b','日の出');
-  if(set)line(set.az,'#8b5cf6','日の入り');
-  if(up)line(now.az,'#5b4bdb','現在の太陽',.55);
+  if(rise)line(rise.az,'rise','日の出');
+  if(set)line(set.az,'set','日の入り');
+  if(up)line(now.az,'now','現在の太陽',.55);
 }
 
 async function setPlace(lat,lng){
