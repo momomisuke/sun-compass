@@ -25,12 +25,29 @@ button{background:var(--primary);border-color:var(--primary);color:var(--surface
 svg text{fill:var(--muted);font-size:13px;text-anchor:middle;dominant-baseline:middle}
 #map{height:400px;border-radius:8px}
 #msg{color:var(--danger);font-size:.85rem}
+main{max-width:none;display:flex;flex-direction:column;padding:12px}
+#side{display:contents}
+h1{order:-3}#top{order:-2}#mapbox{order:-1}
+#map{height:68vh;height:68dvh}
+table{width:100%;border-collapse:collapse;text-align:center}
+td,th{padding:4px}th{color:var(--muted);font-weight:normal;font-size:.85rem}
+.leaflet-tooltip.tag::before{display:none}
+@media (min-width:900px) and (orientation:landscape){
+  main{display:grid;grid-template-columns:340px 1fr;grid-template-rows:100%;height:100vh;height:100dvh}
+  #side{display:flex;flex-direction:column;gap:12px;overflow:auto;min-height:0}
+  #side>*{flex:none}
+  #side h1,#side #top{order:0}
+  #mapbox{order:0;min-height:0}
+  #map{height:100%}
+  input,select,button{width:8.7em}
+}
 </style>
 </head>
 <body>
 <main>
+<div id="side">
 <h1>日の出・日の入りコンパス</h1>
-<section class="wide">
+<section id="top">
   <div class="inputs">
     <label>地点を選ぶ<select id="place"><option value="">選択…</option></select></label>
     <label>緯度<input id="lat" type="number" step="any" min="-90" max="90" value="35.6812"></label>
@@ -46,10 +63,19 @@ svg text{fill:var(--muted);font-size:13px;text-anchor:middle;dominant-baseline:m
   <div>日の入り<b id="set"></b><span id="setAz"></span></div>
 </section>
 <section>
+  <table>
+    <tr><th>薄明</th><th>朝の始まり</th><th>夕の終わり</th></tr>
+    <tr><th>市民（-6°）</th><td id="am6"></td><td id="pm6"></td></tr>
+    <tr><th>航海（-12°）</th><td id="am12"></td><td id="pm12"></td></tr>
+    <tr><th>天文（-18°）</th><td id="am18"></td><td id="pm18"></td></tr>
+  </table>
+</section>
+<section>
   <svg id="dial" viewBox="0 0 300 300" role="img" aria-label="太陽の通り道と方角"></svg>
   <label><span id="now"></span><input id="time" type="range" min="0" max="1439"></label>
 </section>
-<section><div id="map"></div></section>
+</div>
+<section id="mapbox"><div id="map"></div></section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -73,15 +99,15 @@ const DIR='北,北北東,北東,東北東,東,東南東,南東,南南東,南,南
 const azText=a=>a==null?'':DIR[Math.round(a/22.5)%16]+' '+a.toFixed(1)+'°';
 const xy=(az,r)=>[150+r*Math.sin(az*R),150-r*Math.cos(az*R)];
 
-let map,marker,lines;
+let map,marker,lines,tiles=false;
 if(window.L){
   map=L.map('map').setView([35.6812,139.7671],12);
   L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',
-    {maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).on('tileerror',()=>{$('map').parentElement.hidden=true;$('msg').textContent='地図が読み込めないので非表示にしたよ。方角はコンパス図で確認してね。'}).addTo(map);
+    {maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).on('tileload',()=>tiles=true).on('tileerror',()=>{if(tiles)return;$('map').parentElement.hidden=true;$('msg').textContent='地図が読み込めないので非表示にしたよ。方角はコンパス図で確認してね。'}).addTo(map);
   marker=L.marker([35.6812,139.7671]).addTo(map);
   lines=L.layerGroup().addTo(map);
   map.on('click',e=>{const p=e.latlng.wrap();setPlace(p.lat,p.lng)});
-  map.on('zoomend',draw);
+  map.on('zoomend resize',draw);
 }else $('map').parentElement.hidden=true;
 
 function draw(){
@@ -101,6 +127,15 @@ function draw(){
     if(b>=0){path+=pen+xy(s.az,120*(90-Math.max(0,s.alt))/90).join(' ');pen='L'}else pen='M';
     prev=s;
   }
+  const tw={};
+  let q=at(0).alt;
+  for(let m=1;m<=1440;m++){
+    const a=at(m).alt;
+    for(const d of [6,12,18])if((q<-d)!==(a<-d))tw[(a>q?'am':'pm')+d]=hm(m-1+(-d-q)/(a-q));
+    q=a;
+  }
+  for(const k of ['am6','pm6','am12','pm12','am18','pm18'])$(k).textContent=tw[k]||'なし';
+
   for(const [id,ev] of [['rise',rise],['set',set]]){
     $(id).textContent=ev?hm(ev.t):'なし';
     $(id+'Az').textContent=azText(ev&&ev.az);
@@ -119,14 +154,15 @@ function draw(){
 
   if(!map)return;
   lines.clearLayers(); marker.setLatLng([lat,lng]);
-  const c=map.latLngToContainerPoint([lat,lng]), len=Math.min(map.getSize().x,map.getSize().y)*.42;
-  const line=(az,color,label)=>{
-    const end=map.containerPointToLatLng([c.x+len*Math.sin(az*R),c.y-len*Math.cos(az*R)]);
-    L.polyline([[lat,lng],end],{color,weight:4}).bindTooltip(label,{permanent:true}).addTo(lines);
+  const c=map.latLngToContainerPoint([lat,lng]), len=Math.min(map.getSize().x,map.getSize().y)*.4;
+  const line=(az,color,label,k=1)=>{
+    const end=map.containerPointToLatLng([c.x+len*k*Math.sin(az*R),c.y-len*k*Math.cos(az*R)]);
+    L.polyline([[lat,lng],end],{color,weight:4}).addTo(lines);
+    L.tooltip({permanent:true,direction:'center',className:'tag'}).setLatLng(end).setContent(label).addTo(lines);
   };
   if(rise)line(rise.az,'#f2a93b','日の出');
   if(set)line(set.az,'#8b5cf6','日の入り');
-  if(up)line(now.az,'#5b4bdb','現在の太陽');
+  if(up)line(now.az,'#5b4bdb','現在の太陽',.55);
 }
 
 async function setPlace(lat,lng){
