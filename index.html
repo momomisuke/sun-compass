@@ -47,6 +47,7 @@ td,th{padding:4px}th{color:var(--muted);font-weight:normal;font-size:.85rem}
 .leaflet-control-layers label{display:block;color:#111;font-size:.9rem;padding:3px 0}
 .tag{font-weight:bold;border:3px solid}
 .tag.rise{border-color:var(--rise)}.tag.set{border-color:var(--set)}.tag.now{border-color:var(--now)}
+.leaflet-control-layers section.leaflet-control-layers-list{background:none;border-radius:0;padding:0}
 </style>
 </head>
 <body>
@@ -61,6 +62,7 @@ td,th{padding:4px}th{color:var(--muted);font-weight:normal;font-size:.85rem}
     <label>標高 (m)<input id="alt" type="number" step="any" value="3"></label>
     <label>日付<input id="date" type="date"></label>
     <button id="here">現在地を使う</button>
+    <label style="width:100%">標高スライダー（0〜4000m）<input id="altR" type="range" min="0" max="4000" step="1" aria-label="標高"></label>
   </div>
   <div id="msg" role="status"></div>
 </section>
@@ -121,7 +123,7 @@ if(window.L){
       .on('tileerror',()=>{if(tiles)return;$('map').parentElement.hidden=true;$('msg').textContent='地図が読み込めないので非表示にしたよ。方角はコンパス図で確認してね。'});
   }
   base['淡色'].addTo(map);
-  L.control.layers(base,null,{collapsed:false}).addTo(map);
+  L.control.layers(base,null,{collapsed:Math.min(innerWidth,innerHeight)<600}).addTo(map);
   marker=L.marker([35.6812,139.7671]).addTo(map);
   lines=L.layerGroup().addTo(map);
   map.on('click',e=>{const p=e.latlng.wrap();setPlace(p.lat,p.lng)});
@@ -133,6 +135,7 @@ function draw(){
   if(!(Math.abs(lat)<=90&&Math.abs(lng)<=180)||!$('date').value){$('msg').textContent='緯度・経度・日付を確認してね。';return}
   const h=Math.max(0,parseFloat($('alt').value)||0);
   const horizon=-0.833-2.076*Math.sqrt(h)/60; // 大気差・太陽の半径・標高による地平線の下がり
+  $('altR').value=h;
   const start=Date.parse($('date').value+'T00:00:00+09:00');
   const at=m=>sun(start+m*6e4,lat,lng);
   let rise=null,set=null,path='',pen='M',prev=at(0);
@@ -212,6 +215,7 @@ $('place').onchange=()=>{
   draw();
 };
 
+$('altR').oninput=()=>{$('alt').value=$('altR').value;draw()};
 $('here').onclick=()=>{
   if(!navigator.geolocation){$('msg').textContent='この環境では現在地を使えないよ。';return}
   navigator.geolocation.getCurrentPosition(
