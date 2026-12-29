@@ -9,7 +9,7 @@ main{display:flex;flex-direction:column;gap:10px;padding:10px;box-sizing:border-
 label{font-size:.8rem;display:grid}input,select,button{font:inherit;padding:5px;max-width:11em}
 button{background:#5b4bdb;color:#fff;border:0;border-radius:8px}
 #list button{display:block;width:100%;max-width:none;margin:3px 0;text-align:left;background:#fff;color:#1f1b4d}
-svg{width:100%;border-radius:8px;background:#e8a466}
+#pv{width:100%;border-radius:8px;background:#e8a466}
 @media(min-width:900px) and (orientation:landscape){main{display:grid;grid-template-columns:360px 1fr;height:100dvh}#side{overflow:auto;min-height:0}#map{height:100%;order:2}}
 </style></head><body><main>
 <div id="side">
@@ -66,8 +66,8 @@ base.淡色.addTo(map);L.control.layers(base).addTo(map);layer.addTo(map);
 
 function draw(spot){
  layer.clearLayers();
- L.circleMarker(tg,{color:'#ff0033',radius:8}).bindTooltip('ターゲット').addTo(layer);
- L.circleMarker(me,{color:'#0057ff',radius:8}).bindTooltip('撮影地').addTo(layer);
+ L.marker(tg).bindTooltip('🎯ターゲット',{permanent:true,direction:'right'}).addTo(layer);
+ L.marker(me).bindTooltip('📷撮影地',{permanent:true,direction:'right'}).addTo(layer);
  L.polyline([me,tg],{color:'#ff6d00',weight:4}).addTo(layer);
  const d=dist(me,tg),az=bear(me,tg),a=elev(+$('H').value,d);
  $('info').textContent=`距離 ${(d/1000).toFixed(2)}km／方角 ${az.toFixed(1)}°／先端の見上げ角 ${a.toFixed(2)}°`;
@@ -121,8 +121,9 @@ $('rev').onclick=()=>{
  map.fitBounds(all.map(o=>o.p));
  $('list').textContent='紫の線が撮影地の候補。点を押すと時刻が出て、撮影地になるよ。';
 };
-map.on('click',e=>{const p=[e.latlng.lat,e.latlng.lng];if($('tap').value==='me')me=p;else{tg=p;$('tg').value='自由指定'}draw()});
-$('tg').onchange=()=>{const v=T[$('tg').value];if(v){tg=v.slice(0,2);$('H').value=v[2];map.setView(tg,13)}else $('tap').value='tg';$('list').textContent='';draw()};
+map.on('click',e=>{const p=[e.latlng.lat,e.latlng.lng];if($('tap').value==='me')me=p;else{tg=p;$('tg').value='自由指定'}$('list').textContent='';draw()});
+$('tg').onchange=()=>{const v=T[$('tg').value];if(v){tg=v.slice(0,2);$('H').value=v[2];fit()}else $('tap').value='tg';$('list').textContent='';draw()};
 for(const i of['H','h','mode','f'])$(i).oninput=()=>draw();
-draw();
+draw();fit();
+function fit(){map.fitBounds([me,tg],{padding:[60,60],maxZoom:16})}
 </script></body></html>
