@@ -55,6 +55,9 @@ td,th{padding:4px}th{color:var(--muted);font-weight:normal;font-size:.85rem}
 body.photo .cmp{display:none}body.photo #photo{display:flex;flex-direction:column;gap:8px}
 #pv{width:100%;border-radius:8px;background:#e8a466}
 #list button{display:block;width:100%;margin:3px 0;text-align:left;background:var(--surface);color:var(--ink)}
+.tapsel{display:flex;gap:4px;background:#fff;padding:4px;border-radius:10px;box-shadow:0 1px 6px #0006}
+.tapsel button{width:auto;background:#fff;color:#111;border:2px solid #999;font-weight:bold;padding:10px}
+.tapsel button[aria-pressed=true]{background:#5b4bdb;border-color:#5b4bdb;color:#fff}
 </style>
 </head>
 <body>
@@ -90,11 +93,17 @@ body.photo .cmp{display:none}body.photo #photo{display:flex;flex-direction:colum
 <div class="inputs">
 <label>ターゲット<select id="tg"></select></label>
 <label>先端の標高(m)<input id="H" type="number" value="351"></label>
-<label>地図タップで指定<select id="tap"><option value="me">撮影地</option><option value="tg">ターゲット</option></select></label>
+<input id="tap" type="hidden" value="me">
+<label>属性<select id="kind"><option value="bld">建物</option><option value="mt">山</option></select></label>
+<label>建物の高さ(m)<input id="bh" type="number" value="100"></label>
 <label>重なり方<select id="ov"><option value="1">先端に乗る</option><option value="0">中心が先端</option><option value="-1">先端のすぐ下</option></select></label>
 <label>許容ずれ<select id="tol"><option value="0.15">厳しめ 0.15°</option><option value="0.3" selected>標準 0.3°</option><option value="1">ゆるめ 1°</option></select></label>
 <label>焦点距離(35mm換算)<input id="f" type="number" value="300" min="14"></label>
 <button id="find">重なる日を検索（1年）</button><button id="rev">この日の撮影地を逆引き</button>
+</div>
+<div class="inputs">
+<label>ターゲット名<input id="tn" placeholder="例：〇〇ビル"></label><button id="tsave">ターゲット登録</button><button id="tdel">登録を削除</button>
+<div id="tmsg" role="status" style="width:100%;font-size:.85rem"></div>
 </div>
 <div class="inputs">
 <label>保存名<input id="nm" placeholder="例：築地大橋"></label><button id="save">保存</button>
@@ -259,15 +268,14 @@ draw();
 photo=(()=>{
 const SR=.266,E=6371000,R=Math.PI/180;
 const T={東京タワー:[35.65858,139.745433,351],東京スカイツリー:[35.710063,139.8107,636],富士山頂:[35.360556,138.727778,3776],自由指定:null};
-for(const n in T)$('tg').add(new Option(n,n));
 let me,tg=T.東京タワー.slice(0,2),on=false,layer=window.L&&L.layerGroup();
 // 端末への保存（使えない環境では何もしない）
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-const state=()=>({lat:$('lat').value,lng:$('lng').value,alt:$('alt').value,name:$('tg').value,tg,H:$('H').value});
+const state=()=>({lat:$('lat').value,lng:$('lng').value,alt:$('alt').value,name:$('tg').value,tg,H:$('H').value,kind:$('kind').value});
 function store(){write('sunLast',state())}
 function load(v){
- $('lat').value=v.lat;$('lng').value=v.lng;$('alt').value=v.alt;$('tg').value=v.name;tg=v.tg;$('H').value=v.H;
+ $('lat').value=v.lat;$('lng').value=v.lng;$('alt').value=v.alt;$('tg').value=v.name;if(!$('tg').value)$('tg').value='自由指定';tg=v.tg;$('H').value=v.H;$('kind').value=v.kind||(v.name==='富士山頂'?'mt':'bld');
 }
 function options(){
  $('saved').replaceChildren(new Option('選択…',''),...read('sunSaved',[]).map((v,i)=>new Option(v.label,i)));
@@ -305,8 +313,8 @@ function draw(spot){
 }
 function preview(s){ // 完成予想図
  const d=dist(me,tg),az=bear(me,tg),H=+$('H').value,top=elev(H,d),f=Math.max(14,$('f').value),k=360*f/36*R;
- const name=$('tg').value,ground=name==='富士山頂'?1000:name==='自由指定'?0:10;
- const base=120+(top-elev(ground,d))*k,w=name==='富士山頂'?(base-120)*2.5:(base-120)*.14;
+ const name=$('tg').value,mt=$('kind').value==='mt',ground=mt?H*.3:10;
+ const base=120+(top-elev(ground,d))*k,w=mt?(base-120)*2.5:(base-120)*.14;
  const x=180+(((s.az-az+540)%360)-180)*Math.cos(s.alt*R)*k,y=120-(s.alt-top)*k;
  $('pv').innerHTML=`<circle cx="${x}" cy="${y}" r="${SR*k}" fill="#fffbe8"/><path d="M180 120L${180+w} ${base}H${180-w}Z" fill="#3a1f14"/>`;
 }
@@ -356,8 +364,54 @@ $('rev').onclick=()=>{
 
 function fit(){if(on&&map)map.fitBounds([me,tg],{padding:[60,60],maxZoom:16})}
 const clear=()=>{$('list').textContent=''};
-function setTarget(p){tg=p;$('tg').value='自由指定';clear();draw()}
-$('tg').onchange=()=>{const v=T[$('tg').value];if(v){tg=v.slice(0,2);$('H').value=v[2]}else $('tap').value='tg';clear();draw();if(v)fit()};
+// 地図上の切り替えボタン
+const box=document.createElement('div');box.className='tapsel';
+const taps=[['me','📷 撮影地'],['tg','🎯 ターゲット']].map(([v,t])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>setTap(v);box.append(b);return[v,b]});
+function setTap(v){$('tap').value=v;for(const[k,b]of taps)b.setAttribute('aria-pressed',k===v)}
+setTap('me');
+let ctl;
+if(window.L){ctl=L.control({position:'bottomleft'});ctl.onAdd=()=>{L.DomEvent.disableClickPropagation(box);return box}}
+// 任意のターゲット
+async function ground(){
+ const at=tg,mt=$('kind').value==='mt';
+ $('tmsg').textContent='標高を取得中…';
+ try{
+  const r=await fetch(`https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php?lon=${at[1]}&lat=${at[0]}&outtype=JSON`);
+  const e=(await r.json()).elevation;
+  if(at!==tg)return;
+  if(typeof e!=='number')throw 0;
+  $('H').value=Math.round(mt?e:e+ +$('bh').value);
+  $('tmsg').textContent=mt?`山の標高 ${e}m を入れたよ。山頂をタップしたか確認してね。`:`地面 ${e}m＋建物の高さを入れたよ。`;
+  $('bh').dataset.ground=e;draw();
+ }catch{if(at===tg)$('tmsg').textContent='標高を取得できなかったので「先端の標高」を手で入力してね。'}
+}
+function setTarget(p){tg=p;$('tg').value='自由指定';delete $('bh').dataset.ground;clear();draw();ground()}
+$('kind').onchange=()=>{clear();draw();if($('tg').value==='自由指定')ground()};
+$('bh').oninput=()=>{const g=$('bh').dataset.ground;if(g!==undefined&&$('kind').value==='bld')$('H').value=Math.round(+g+ +$('bh').value);clear();draw()};
+function targets(){
+ for(const k in T)if(k[0]==='★')delete T[k];
+ for(const t of read('sunTargets',[]))T['★'+t.name]=[...t.tg,t.H,t.kind];
+ $('tg').replaceChildren(...Object.keys(T).map(n=>new Option(n,n)));
+}
+$('tsave').onclick=()=>{
+ const name=$('tn').value.trim();
+ if(!name){$('tmsg').textContent='ターゲット名を入れてね。';return}
+ const l=read('sunTargets',[]).filter(t=>t.name!==name);
+ l.push({name,tg,H:+$('H').value,kind:$('kind').value});
+ if(!write('sunTargets',l)){$('tmsg').textContent='保存できなかったよ。';return}
+ targets();$('tg').value='★'+name;draw();$('tmsg').textContent=`「${name}」を登録したよ。`;
+};
+$('tdel').onclick=()=>{
+ const n=$('tg').value;
+ if(n[0]!=='★'){$('tmsg').textContent='★の付いた登録ターゲットを選んでね。';return}
+ write('sunTargets',read('sunTargets',[]).filter(t=>'★'+t.name!==n));
+ targets();$('tg').value='自由指定';draw();$('tmsg').textContent='削除したよ。';
+};
+$('tg').onchange=()=>{
+ const v=T[$('tg').value];delete $('bh').dataset.ground;$('tmsg').textContent='';
+ if(v){tg=v.slice(0,2);$('H').value=v[2];$('kind').value=v[3]||($('tg').value==='富士山頂'?'mt':'bld')}else setTap('tg');
+ clear();draw();if(v)fit();
+};
 for(const i of['H','ov','f'])$(i).oninput=()=>draw();
 for(const i of['place','lat','lng','alt','altR'])for(const ev of['input','change'])$(i).addEventListener(ev,()=>{clear();draw()});
 $('save').onclick=()=>{
@@ -375,10 +429,12 @@ function setMode(v){
   map.invalidateSize();
   for(const l of[marker,lines])v?l.remove():l.addTo(map);
   v?layer.addTo(map):layer.remove();
+  v?ctl.addTo(map):ctl.remove();
  }
  window.draw();draw();fit();
 }
 $('mC').onclick=()=>setMode(false);$('mP').onclick=()=>setMode(true);
+targets();
 const last=read('sunLast',null);
 if(last){load(last);if(map)map.setView([+last.lat,+last.lng],12)}
 options();
