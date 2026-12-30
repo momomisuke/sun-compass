@@ -315,7 +315,7 @@ const clock=ms=>jst(ms,{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 
 function draw(spot){
  me=[+$('lat').value,+$('lng').value];store();
- $('bh').parentElement.hidden=$('kind').value==='mt';
+ $('bh').parentElement.hidden=$('kind').value==='mt'||$('tg').value!=='自由指定';
  if(!on||!window.L)return;
  layer.clearLayers();
  L.marker(tg).bindTooltip('🎯ターゲット',{permanent:true,direction:'right'}).addTo(layer);
