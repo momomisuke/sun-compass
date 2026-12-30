@@ -120,6 +120,7 @@ dialog button{width:auto}dialog input{width:100%}
 <label>建物の高さ(m)<input id="bh" type="number" value="100"></label>
 <label>重なり方<select id="ov"><option value="1">先端に乗る</option><option value="0">中心が先端</option><option value="-1">先端のすぐ下</option></select></label>
 <label>許容ずれ<select id="tol"><option value="0.15">厳しめ 0.15°</option><option value="0.3" selected>標準 0.3°</option><option value="1">ゆるめ 1°</option></select></label>
+<label>逆引きの範囲<select id="rr"><option value="">自動</option><option value="3">3km</option><option value="5">5km</option><option value="10">10km</option><option value="20">20km</option><option value="50">50km</option><option value="100">100km</option></select></label>
 <label>焦点距離(35mm換算)<input id="f" type="number" value="300" min="14"></label>
 <button id="find">重なる日を検索（1年）</button><button id="rev">この日の撮影地を逆引き</button>
 </div>
@@ -359,17 +360,18 @@ $('find').onclick=()=>{
 };
 $('rev').onclick=()=>{
  draw();revl.clearLayers();setTap('move');
+ const mt=$('kind').value==='mt',max=1000*($('rr').value||(mt?100:10));
  const start=Date.parse($('date').value+'T00:00+09:00'),runs=[[],[]];
  for(let m=0;m<1440;m++){
   const t=start+m*6e4,s=psun(t,tg),d=s.alt>0&&distFor(s.alt- +$('ov').value*SR);
-  if(d)runs[m<720?0:1].push({t,p:move(tg,s.az+180,d)});
+  if(d&&d<=max&&(mt||s.alt<=30))runs[m<720?0:1].push({t,p:move(tg,s.az+180,d)});
  }
  draw();
  const all=runs.flat();
  if(!all.length){$('list').textContent='この日は該当する撮影地がないよ。';return}
  for(const r of runs.filter(r=>r.length)){
   L.polyline(r.map(o=>o.p),{color:'#d000ff',weight:5}).addTo(revl);
-  r.filter((o,i)=>i%10===0).forEach(o=>{
+  r.filter((o,i)=>i%(mt?10:5)===0).forEach(o=>{
    const box=document.createElement('div'),b=document.createElement('button'),t=document.createElement('div');
    t.textContent=clock(o.t);b.textContent='ここを撮影地にする';b.style.width='auto';
    b.onclick=()=>{map.closePopup();setPlace(...o.p)};box.append(t,b);
@@ -406,6 +408,7 @@ async function ground(){
  }catch{if(at===tg)$('tmsg').textContent='標高を取得できなかったので「先端の標高」を手で入力してね。'}
 }
 function setTarget(p){tg=p;$('tg').value='自由指定';delete $('bh').dataset.ground;clear();draw();ground()}
+$('rr').onchange=clear;
 $('kind').onchange=()=>{clear();draw();if($('tg').value==='自由指定')ground()};
 $('bh').oninput=()=>{const g=$('bh').dataset.ground;if(g!==undefined&&$('kind').value==='bld')$('H').value=Math.round(+g+ +$('bh').value);clear();draw()};
 function targets(){
