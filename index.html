@@ -48,12 +48,20 @@ td,th{padding:4px}th{color:var(--muted);font-weight:normal;font-size:.85rem}
 .tag{font-weight:bold;border:3px solid}
 .tag.rise{border-color:var(--rise)}.tag.set{border-color:var(--set)}.tag.now{border-color:var(--now)}
 .leaflet-control-layers section.leaflet-control-layers-list{background:none;border-radius:0;padding:0}
+#modes{order:-4;display:flex;gap:6px}
+#modes button{flex:1;width:auto;background:var(--surface);color:var(--ink)}
+#modes button[aria-pressed=true]{background:var(--primary);color:#fff}
+#photo{display:none}
+body.photo .cmp{display:none}body.photo #photo{display:flex;flex-direction:column;gap:8px}
+#pv{width:100%;border-radius:8px;background:#e8a466}
+#list button{display:block;width:100%;margin:3px 0;text-align:left;background:var(--surface);color:var(--ink)}
 </style>
 </head>
 <body>
 <main>
 <div id="side">
-<h1>日の出・日の入りコンパス <a href="photo.html" style="font-size:.9rem">📷撮影サポート</a></h1>
+<h1>太陽コンパス</h1>
+<div id="modes"><button id="mC" aria-pressed="true">🌅 コンパス</button><button id="mP" aria-pressed="false">📷 撮影</button></div>
 <section id="top">
   <div class="inputs">
     <label>地点を選ぶ<select id="place"><option value="">選択…</option></select></label>
@@ -66,11 +74,11 @@ td,th{padding:4px}th{color:var(--muted);font-weight:normal;font-size:.85rem}
   </div>
   <div id="msg" role="status"></div>
 </section>
-<section class="wide times">
+<section class="wide times cmp">
   <div>日の出<b id="rise"></b><span id="riseAz"></span></div>
   <div>日の入り<b id="set"></b><span id="setAz"></span></div>
 </section>
-<section>
+<section class="cmp">
   <table>
     <tr><th>薄明</th><th>朝の始まり</th><th>夕の終わり</th></tr>
     <tr><th>市民（-6°）</th><td id="am6"></td><td id="pm6"></td></tr>
@@ -78,7 +86,26 @@ td,th{padding:4px}th{color:var(--muted);font-weight:normal;font-size:.85rem}
     <tr><th>天文（-18°）</th><td id="am18"></td><td id="pm18"></td></tr>
   </table>
 </section>
-<section>
+<section id="photo">
+<div class="inputs">
+<label>ターゲット<select id="tg"></select></label>
+<label>先端の標高(m)<input id="H" type="number" value="351"></label>
+<label>地図タップで指定<select id="tap"><option value="me">撮影地</option><option value="tg">ターゲット</option></select></label>
+<label>重なり方<select id="ov"><option value="1">先端に乗る</option><option value="0">中心が先端</option><option value="-1">先端のすぐ下</option></select></label>
+<label>許容ずれ<select id="tol"><option value="0.15">厳しめ 0.15°</option><option value="0.3" selected>標準 0.3°</option><option value="1">ゆるめ 1°</option></select></label>
+<label>焦点距離(35mm換算)<input id="f" type="number" value="300" min="14"></label>
+<button id="find">重なる日を検索（1年）</button><button id="rev">この日の撮影地を逆引き</button>
+</div>
+<div class="inputs">
+<label>保存名<input id="nm" placeholder="例：築地大橋"></label><button id="save">保存</button>
+<label>保存した場所<select id="saved"></select></label><button id="del">削除</button>
+</div>
+<div id="info"></div>
+<svg id="pv" viewBox="0 0 360 240" role="img" aria-label="完成予想図"></svg>
+<div id="list"></div>
+<small>撮影地・高さ・開始日は上の欄を使うよ。高さは海抜。建物・地形・雲は考慮なし。太陽を直接見たり、光学ファインダーでのぞいたりしないでね。</small>
+</section>
+<section class="cmp">
   <svg id="dial" viewBox="0 0 300 300" role="img" aria-label="太陽の通り道と方角"></svg>
   <label><span id="now"></span><input id="time" type="range" min="0" max="1439"></label>
 </section>
@@ -107,7 +134,7 @@ const DIR='北,北北東,北東,東北東,東,東南東,南東,南南東,南,南
 const azText=a=>a==null?'':DIR[Math.round(a/22.5)%16]+' '+a.toFixed(1)+'°';
 const xy=(az,r)=>[150+r*Math.sin(az*R),150-r*Math.cos(az*R)];
 
-let map,marker,lines,tiles=false;
+let map,marker,lines,tiles=false,photo={on:false,draw(){}};
 if(window.L){
   map=L.map('map').setView([35.6812,139.7671],12);
   const base={};
@@ -126,7 +153,7 @@ if(window.L){
   L.control.layers(base,null,{collapsed:Math.min(innerWidth,innerHeight)<600}).addTo(map);
   marker=L.marker([35.6812,139.7671]).addTo(map);
   lines=L.layerGroup().addTo(map);
-  map.on('click',e=>{const p=e.latlng.wrap();setPlace(p.lat,p.lng)});
+  map.on('click',e=>{const p=e.latlng.wrap();if(photo.on&&$('tap').value==='tg')photo.setTarget([p.lat,p.lng]);else setPlace(p.lat,p.lng)});
   map.on('zoomend resize',draw);
 }else $('map').parentElement.hidden=true;
 
@@ -192,14 +219,14 @@ async function setPlace(lat,lng){
   $('lat').value=lat.toFixed(5); $('lng').value=lng.toFixed(5);
   $('msg').textContent='';
   if(map)map.panTo([lat,lng],{animate:false});
-  draw();
+  draw();photo.draw();
   const key=$('lat').value+$('lng').value;
   try{
     const r=await fetch(`https://cyberjapandata2.gsi.go.jp/general/dem/scripts/getelevation.php?lon=${lng}&lat=${lat}&outtype=JSON`);
     const e=(await r.json()).elevation;
     if(key!==$('lat').value+$('lng').value)return;
     if(typeof e!=='number')throw 0;
-    $('alt').value=e; draw();
+    $('alt').value=e; draw();photo.draw();
   }catch{$('msg').textContent='標高を取得できなかったので、手で入力してね。'}
 }
 
@@ -228,6 +255,136 @@ $('time').value=jst.getUTCHours()*60+jst.getUTCMinutes();
 for(const id of ['date','time','alt'])$(id).oninput=draw;
 for(const id of ['lat','lng'])$(id).onchange=()=>setPlace(+$('lat').value||0,+$('lng').value||0);
 draw();
+
+photo=(()=>{
+const SR=.266,E=6371000,R=Math.PI/180;
+const T={東京タワー:[35.65858,139.745433,351],東京スカイツリー:[35.710063,139.8107,636],富士山頂:[35.360556,138.727778,3776],自由指定:null};
+for(const n in T)$('tg').add(new Option(n,n));
+let me,tg=T.東京タワー.slice(0,2),on=false,layer=window.L&&L.layerGroup();
+// 端末への保存（使えない環境では何もしない）
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+const state=()=>({lat:$('lat').value,lng:$('lng').value,alt:$('alt').value,name:$('tg').value,tg,H:$('H').value});
+function store(){write('sunLast',state())}
+function load(v){
+ $('lat').value=v.lat;$('lng').value=v.lng;$('alt').value=v.alt;$('tg').value=v.name;tg=v.tg;$('H').value=v.H;
+}
+function options(){
+ $('saved').replaceChildren(new Option('選択…',''),...read('sunSaved',[]).map((v,i)=>new Option(v.label,i)));
+}
+function psun(ms,[lat,lng]){
+ const d=ms/864e5-10957.5,M=R*(357.5291+.98560028*d),L=M+R*(1.9148*Math.sin(M)+.02*Math.sin(2*M)+102.9372)+Math.PI,e=R*23.4397,
+ dec=Math.asin(Math.sin(e)*Math.sin(L)),H=R*(280.16+360.9856235*d+lng)-Math.atan2(Math.sin(L)*Math.cos(e),Math.cos(L)),p=lat*R;
+ let a=Math.asin(Math.sin(p)*Math.sin(dec)+Math.cos(p)*Math.cos(dec)*Math.cos(H))/R;
+ if(a>-1)a+=1.02/Math.tan((a+10.3/(a+5.11))*R)/60; // 大気差
+ return{alt:a,az:(Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(p)-Math.tan(dec)*Math.cos(p))/R+540)%360};
+}
+const dist=(a,b)=>L.latLng(a).distanceTo(b);
+const bear=([a,b],[c,d])=>{const y=Math.sin((d-b)*R)*Math.cos(c*R),x=Math.cos(a*R)*Math.sin(c*R)-Math.sin(a*R)*Math.cos(c*R)*Math.cos((d-b)*R);return(Math.atan2(y,x)/R+360)%360};
+const move=([a,b],az,m)=>{const k=m/E/R;return[a+k*Math.cos(az*R),b+k*Math.sin(az*R)/Math.cos(a*R)]};
+const elev=(H,d)=>Math.atan((H-$('alt').value)/d-.87*d/2/E)/R; // 地球の丸み込み
+function distFor(a){ // 先端が高度aに見える距離
+ let lo=30,hi=2e5;const H=+$('H').value;
+ if(a>elev(H,lo)||a<elev(H,hi))return null;
+ for(let i=0;i<40;i++){const m=(lo+hi)/2;elev(H,m)>a?lo=m:hi=m}
+ return lo;
+}
+const jst=(ms,o)=>new Date(ms).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',...o});
+const clock=ms=>jst(ms,{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+function draw(spot){
+ me=[+$('lat').value,+$('lng').value];store();
+ if(!on||!window.L)return;
+ layer.clearLayers();
+ L.marker(tg).bindTooltip('🎯ターゲット',{permanent:true,direction:'right'}).addTo(layer);
+ L.marker(me).bindTooltip('📷撮影地',{permanent:true,direction:'right'}).addTo(layer);
+ L.polyline([me,tg],{color:'#ff6d00',weight:4}).addTo(layer);
+ const d=dist(me,tg),az=bear(me,tg),a=elev(+$('H').value,d);
+ $('info').textContent=`距離 ${(d/1000).toFixed(2)}km／方角 ${az.toFixed(1)}°／先端の見上げ角 ${a.toFixed(2)}°`;
+ preview(spot||{alt:a+ +$('ov').value*SR,az});
+}
+function preview(s){ // 完成予想図
+ const d=dist(me,tg),az=bear(me,tg),H=+$('H').value,top=elev(H,d),f=Math.max(14,$('f').value),k=360*f/36*R;
+ const name=$('tg').value,ground=name==='富士山頂'?1000:name==='自由指定'?0:10;
+ const base=120+(top-elev(ground,d))*k,w=name==='富士山頂'?(base-120)*2.5:(base-120)*.14;
+ const x=180+(((s.az-az+540)%360)-180)*Math.cos(s.alt*R)*k,y=120-(s.alt-top)*k;
+ $('pv').innerHTML=`<circle cx="${x}" cy="${y}" r="${SR*k}" fill="#fffbe8"/><path d="M180 120L${180+w} ${base}H${180-w}Z" fill="#3a1f14"/>`;
+}
+$('find').onclick=()=>{
+ draw();
+ const az=bear(me,tg),want=elev(+$('H').value,dist(me,tg))+ +$('ov').value*SR,d0=dist(me,tg),start=Date.parse($('date').value+'T00:00+09:00');
+ const diff=t=>((psun(t,me).az-az+540)%360)-180,out=[];
+ for(let n=0;n<366;n++){
+  const day=start+n*864e5;let p=diff(day);
+  for(let m=10;m<=1440;m+=10){
+   const q=diff(day+m*6e4);
+   if(p*q<=0&&Math.abs(p-q)<90){
+    let lo=day+(m-10)*6e4,hi=day+m*6e4;
+    for(let i=0;i<20;i++){const c=(lo+hi)/2;diff(c)*p>0?lo=c:hi=c}
+    const s=psun(lo,me),err=s.alt-want;
+    if(Math.abs(err)<=+$('tol').value)out.push({t:lo,s,err});
+   }
+   p=q;
+  }
+ }
+ $('list').innerHTML=out.length?`<b>${out.length}件（押すと予想図）</b>`:'該当なし。許容ずれや撮影地を変えてみてね。';
+ for(const o of out){
+  const b=document.createElement('button'),exact=distFor(o.s.alt- +$('ov').value*SR),gap=exact&&exact-d0;
+  b.textContent=`${jst(o.t,{year:'numeric',month:'numeric',day:'numeric',weekday:'short'})} ${clock(o.t)}　高さのずれ ${o.err.toFixed(2)}°`
+   +(exact?`　ぴったりは約${Math.abs(gap).toFixed(0)}m${gap>0?'後ろ':'前'}`:'')+`　左右の許容 ±${(d0*Math.tan(SR/2*R)).toFixed(0)}m`;
+  b.onclick=()=>{draw(o.s);$('pv').scrollIntoView({block:'nearest'})};
+  $('list').append(b);
+ }
+};
+$('rev').onclick=()=>{
+ draw();
+ const start=Date.parse($('date').value+'T00:00+09:00'),runs=[[],[]];
+ for(let m=0;m<1440;m++){
+  const t=start+m*6e4,s=psun(t,tg),d=s.alt>0&&distFor(s.alt- +$('ov').value*SR);
+  if(d)runs[m<720?0:1].push({t,p:move(tg,s.az+180,d)});
+ }
+ draw();
+ const all=runs.flat();
+ if(!all.length){$('list').textContent='この日は該当する撮影地がないよ。';return}
+ for(const r of runs.filter(r=>r.length)){
+  L.polyline(r.map(o=>o.p),{color:'#d000ff',weight:5}).addTo(layer);
+  r.filter((o,i)=>i%10===0).forEach(o=>L.circleMarker(o.p,{color:'#d000ff',radius:5}).bindTooltip(clock(o.t)).on('click',()=>{setPlace(...o.p)}).addTo(layer));
+ }
+ map.fitBounds(all.map(o=>o.p));
+ $('list').textContent='紫の線が撮影地の候補。点を押すと時刻が出て、撮影地になるよ。';
+};
+
+function fit(){if(on&&map)map.fitBounds([me,tg],{padding:[60,60],maxZoom:16})}
+const clear=()=>{$('list').textContent=''};
+function setTarget(p){tg=p;$('tg').value='自由指定';clear();draw()}
+$('tg').onchange=()=>{const v=T[$('tg').value];if(v){tg=v.slice(0,2);$('H').value=v[2]}else $('tap').value='tg';clear();draw();if(v)fit()};
+for(const i of['H','ov','f'])$(i).oninput=()=>draw();
+for(const i of['place','lat','lng','alt','altR'])for(const ev of['input','change'])$(i).addEventListener(ev,()=>{clear();draw()});
+$('save').onclick=()=>{
+ const list=read('sunSaved',[]);draw();
+ list.push({...state(),label:$('nm').value.trim()||`${$('tg').value} ${list.length+1}`});
+ if(write('sunSaved',list)){options();$('saved').value=list.length-1}else $('msg').textContent='この環境では保存できなかったよ。';
+};
+$('saved').onchange=()=>{const v=read('sunSaved',[])[$('saved').value];if(!v)return;load(v);$('place').value='';clear();window.draw();draw();fit()};
+$('del').onclick=()=>{const i=$('saved').value;if(i==='')return;const l=read('sunSaved',[]);l.splice(+i,1);write('sunSaved',l);options()};
+function setMode(v){
+ on=v;document.body.classList.toggle('photo',v);
+ $('mC').setAttribute('aria-pressed',!v);$('mP').setAttribute('aria-pressed',v);
+ write('sunMode',v);
+ if(map){
+  map.invalidateSize();
+  for(const l of[marker,lines])v?l.remove():l.addTo(map);
+  v?layer.addTo(map):layer.remove();
+ }
+ window.draw();draw();fit();
+}
+$('mC').onclick=()=>setMode(false);$('mP').onclick=()=>setMode(true);
+const last=read('sunLast',null);
+if(last){load(last);if(map)map.setView([+last.lat,+last.lng],12)}
+options();
+return{draw,setTarget,get on(){return on},start:()=>setMode(read('sunMode',false))};
+})();
+photo.start();
 </script>
 </body>
 </html>
