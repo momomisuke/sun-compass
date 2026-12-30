@@ -58,6 +58,13 @@ body.photo .cmp{display:none}body.photo #photo{display:flex;flex-direction:colum
 .tapsel{display:flex;gap:4px;background:#fff;padding:4px;border-radius:10px;box-shadow:0 1px 6px #0006}
 .tapsel button{width:auto;background:#fff;color:#111;border:2px solid #999;font-weight:bold;padding:10px}
 .tapsel button[aria-pressed=true]{background:#5b4bdb;border-color:#5b4bdb;color:#fff}
+@media (max-width:600px){#map{max-height:600px}}
+dialog{width:min(92vw,420px);max-height:80vh;border:0;border-radius:14px;padding:14px;background:var(--surface);color:var(--ink);box-shadow:0 8px 30px #0008}
+dialog::backdrop{background:#0006}
+dialog button{width:auto}dialog input{width:100%}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}
+.row .name{flex:1;min-width:8em;text-align:left;background:var(--bg);color:var(--ink)}
+.tabs button{flex:1;background:var(--surface);color:var(--ink)}.tabs button[aria-pressed=true]{background:var(--primary);color:#fff}
 </style>
 </head>
 <body>
@@ -90,6 +97,20 @@ body.photo .cmp{display:none}body.photo #photo{display:flex;flex-direction:colum
   </table>
 </section>
 <section id="photo">
+<div class="inputs"><button id="star">★ 保存</button><button id="book">📁 一覧</button>
+<div id="tmsg" role="status" style="width:100%;font-size:.85rem"></div></div>
+<dialog id="dsave">
+<label>名前<input id="nm" placeholder="例：築地大橋と東京タワー"></label>
+<div class="row"><button id="splan">撮影プランを保存</button><button id="starget">ターゲットだけ保存</button></div>
+<small>撮影プランは、撮影地・ターゲット・重なり方・焦点距離をまとめて保存するよ。</small>
+<div id="serr" role="status"></div>
+<div class="row"><button id="sclose">閉じる</button></div>
+</dialog>
+<dialog id="dlist">
+<div class="row tabs"><button id="tabP">撮影プラン</button><button id="tabT">ターゲット</button></div>
+<div id="items"></div>
+<div class="row"><button id="lclose">閉じる</button></div>
+</dialog>
 <div class="inputs">
 <label>ターゲット<select id="tg"></select></label>
 <label>先端の標高(m)<input id="H" type="number" value="351"></label>
@@ -100,14 +121,6 @@ body.photo .cmp{display:none}body.photo #photo{display:flex;flex-direction:colum
 <label>許容ずれ<select id="tol"><option value="0.15">厳しめ 0.15°</option><option value="0.3" selected>標準 0.3°</option><option value="1">ゆるめ 1°</option></select></label>
 <label>焦点距離(35mm換算)<input id="f" type="number" value="300" min="14"></label>
 <button id="find">重なる日を検索（1年）</button><button id="rev">この日の撮影地を逆引き</button>
-</div>
-<div class="inputs">
-<label>ターゲット名<input id="tn" placeholder="例：〇〇ビル"></label><button id="tsave">ターゲット登録</button><button id="tdel">登録を削除</button>
-<div id="tmsg" role="status" style="width:100%;font-size:.85rem"></div>
-</div>
-<div class="inputs">
-<label>保存名<input id="nm" placeholder="例：築地大橋"></label><button id="save">保存</button>
-<label>保存した場所<select id="saved"></select></label><button id="del">削除</button>
 </div>
 <div id="info"></div>
 <svg id="pv" viewBox="0 0 360 240" role="img" aria-label="完成予想図"></svg>
@@ -277,9 +290,6 @@ function store(){write('sunLast',state())}
 function load(v){
  $('lat').value=v.lat;$('lng').value=v.lng;$('alt').value=v.alt;$('tg').value=v.name;if(!$('tg').value)$('tg').value='自由指定';tg=v.tg;$('H').value=v.H;$('kind').value=v.kind||(v.name==='富士山頂'?'mt':'bld');
 }
-function options(){
- $('saved').replaceChildren(new Option('選択…',''),...read('sunSaved',[]).map((v,i)=>new Option(v.label,i)));
-}
 function psun(ms,[lat,lng]){
  const d=ms/864e5-10957.5,M=R*(357.5291+.98560028*d),L=M+R*(1.9148*Math.sin(M)+.02*Math.sin(2*M)+102.9372)+Math.PI,e=R*23.4397,
  dec=Math.asin(Math.sin(e)*Math.sin(L)),H=R*(280.16+360.9856235*d+lng)-Math.atan2(Math.sin(L)*Math.cos(e),Math.cos(L)),p=lat*R;
@@ -393,20 +403,6 @@ function targets(){
  for(const t of read('sunTargets',[]))T['★'+t.name]=[...t.tg,t.H,t.kind];
  $('tg').replaceChildren(...Object.keys(T).map(n=>new Option(n,n)));
 }
-$('tsave').onclick=()=>{
- const name=$('tn').value.trim();
- if(!name){$('tmsg').textContent='ターゲット名を入れてね。';return}
- const l=read('sunTargets',[]).filter(t=>t.name!==name);
- l.push({name,tg,H:+$('H').value,kind:$('kind').value});
- if(!write('sunTargets',l)){$('tmsg').textContent='保存できなかったよ。';return}
- targets();$('tg').value='★'+name;draw();$('tmsg').textContent=`「${name}」を登録したよ。`;
-};
-$('tdel').onclick=()=>{
- const n=$('tg').value;
- if(n[0]!=='★'){$('tmsg').textContent='★の付いた登録ターゲットを選んでね。';return}
- write('sunTargets',read('sunTargets',[]).filter(t=>'★'+t.name!==n));
- targets();$('tg').value='自由指定';draw();$('tmsg').textContent='削除したよ。';
-};
 $('tg').onchange=()=>{
  const v=T[$('tg').value];delete $('bh').dataset.ground;$('tmsg').textContent='';
  if(v){tg=v.slice(0,2);$('H').value=v[2];$('kind').value=v[3]||($('tg').value==='富士山頂'?'mt':'bld')}else setTap('tg');
@@ -414,13 +410,48 @@ $('tg').onchange=()=>{
 };
 for(const i of['H','ov','f'])$(i).oninput=()=>draw();
 for(const i of['place','lat','lng','alt','altR'])for(const ev of['input','change'])$(i).addEventListener(ev,()=>{clear();draw()});
-$('save').onclick=()=>{
- const list=read('sunSaved',[]);draw();
- list.push({...state(),label:$('nm').value.trim()||`${$('tg').value} ${list.length+1}`});
- if(write('sunSaved',list)){options();$('saved').value=list.length-1}else $('msg').textContent='この環境では保存できなかったよ。';
+// 保存と一覧
+let tab='sunSaved';
+const nameOf=v=>tab==='sunSaved'?v.label:v.name;
+function put(key,prop,item){
+ const l=read(key,[]).filter(v=>v[prop]!==item[prop]);l.push(item);
+ if(!write(key,l)){$('serr').textContent='この環境では保存できなかったよ。';return false}
+ targets();$('dsave').close();$('tmsg').textContent=`「${item[prop]}」を保存したよ。`;return true;
+}
+$('star').onclick=()=>{$('nm').value='';$('serr').textContent='';$('dsave').showModal()};
+$('splan').onclick=()=>{
+ draw();const keep=$('tg').value,label=$('nm').value.trim()||`${keep} ${read('sunSaved',[]).length+1}`;
+ put('sunSaved','label',{...state(),ov:$('ov').value,f:$('f').value,label});$('tg').value=keep;
 };
-$('saved').onchange=()=>{const v=read('sunSaved',[])[$('saved').value];if(!v)return;load(v);$('place').value='';clear();window.draw();draw();fit()};
-$('del').onclick=()=>{const i=$('saved').value;if(i==='')return;const l=read('sunSaved',[]);l.splice(+i,1);write('sunSaved',l);options()};
+$('starget').onclick=()=>{
+ const name=$('nm').value.trim(),keep=$('tg').value;
+ if(!name){$('serr').textContent='ターゲットの名前を入れてね。';return}
+ $('tg').value=put('sunTargets','name',{name,tg,H:+$('H').value,kind:$('kind').value})?'★'+name:keep;draw();
+};
+function recall(v){
+ if(tab==='sunSaved'){load(v);if(v.ov)$('ov').value=v.ov;if(v.f)$('f').value=v.f;$('place').value=''}
+ else{$('tg').value='★'+v.name;tg=v.tg;$('H').value=v.H;$('kind').value=v.kind}
+ delete $('bh').dataset.ground;$('tmsg').textContent='';$('dlist').close();clear();window.draw();draw();fit();
+}
+function show(key){
+ tab=key;const prop=key==='sunSaved'?'label':'name',list=read(key,[]),keep=$('tg').value;
+ $('tabP').setAttribute('aria-pressed',key==='sunSaved');$('tabT').setAttribute('aria-pressed',key==='sunTargets');
+ const save=()=>{write(key,list);targets();$('tg').value=keep;if(!$('tg').value)$('tg').value='自由指定';show(key)};
+ $('items').replaceChildren(...list.map((v,i)=>{
+  const row=document.createElement('div');row.className='row';
+  const mk=(t,fn,c)=>{const b=document.createElement('button');b.textContent=t;b.className=c||'';b.onclick=fn;row.append(b)};
+  mk(nameOf(v),()=>recall(v),'name');
+  mk('✏️',()=>{const n=prompt('新しい名前',nameOf(v));if(!n||!n.trim())return;
+   if(list.some((x,j)=>j!==i&&x[prop]===n.trim())){alert('同じ名前があるよ。');return}
+   list[i]={...v,[prop]:n.trim()};save()});
+  mk('🗑',()=>{if(confirm(`「${nameOf(v)}」を削除する？`)){list.splice(i,1);save()}});
+  return row;
+ }));
+ if(!list.length)$('items').textContent='まだ保存がないよ。';
+}
+$('book').onclick=()=>{show(tab);$('dlist').showModal()};
+$('tabP').onclick=()=>show('sunSaved');$('tabT').onclick=()=>show('sunTargets');
+$('sclose').onclick=()=>$('dsave').close();$('lclose').onclick=()=>$('dlist').close();
 function setMode(v){
  on=v;document.body.classList.toggle('photo',v);
  $('mC').setAttribute('aria-pressed',!v);$('mP').setAttribute('aria-pressed',v);
@@ -437,7 +468,6 @@ $('mC').onclick=()=>setMode(false);$('mP').onclick=()=>setMode(true);
 targets();
 const last=read('sunLast',null);
 if(last){load(last);if(map)map.setView([+last.lat,+last.lng],12)}
-options();
 return{draw,setTarget,get on(){return on},start:()=>setMode(read('sunMode',false))};
 })();
 photo.start();
