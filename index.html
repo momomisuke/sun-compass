@@ -177,7 +177,7 @@ if(window.L){
   L.control.layers(base,null,{collapsed:Math.min(innerWidth,innerHeight)<600}).addTo(map);
   marker=L.marker([35.6812,139.7671]).addTo(map);
   lines=L.layerGroup().addTo(map);
-  map.on('click',e=>{const p=e.latlng.wrap();if(photo.on&&$('tap').value==='tg')photo.setTarget([p.lat,p.lng]);else setPlace(p.lat,p.lng)});
+  map.on('click',e=>{const p=e.latlng.wrap();if(photo.on&&$('tap').value==='move')return;if(photo.on&&$('tap').value==='tg')photo.setTarget([p.lat,p.lng]);else setPlace(p.lat,p.lng)});
   map.on('zoomend resize',draw);
 }else $('map').parentElement.hidden=true;
 
@@ -283,7 +283,7 @@ draw();
 photo=(()=>{
 const SR=.266,E=6371000,R=Math.PI/180;
 const T={東京タワー:[35.65858,139.745433,351],東京スカイツリー:[35.710063,139.8107,636],富士山頂:[35.360556,138.727778,3776],自由指定:null};
-let me,tg=T.東京タワー.slice(0,2),on=false,layer=window.L&&L.layerGroup();
+let me,tg=T.東京タワー.slice(0,2),on=false,layer=window.L&&L.layerGroup(),revl=window.L&&L.layerGroup();
 // 端末への保存（使えない環境では何もしない）
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
@@ -358,7 +358,7 @@ $('find').onclick=()=>{
  }
 };
 $('rev').onclick=()=>{
- draw();
+ draw();revl.clearLayers();setTap('move');
  const start=Date.parse($('date').value+'T00:00+09:00'),runs=[[],[]];
  for(let m=0;m<1440;m++){
   const t=start+m*6e4,s=psun(t,tg),d=s.alt>0&&distFor(s.alt- +$('ov').value*SR);
@@ -368,18 +368,25 @@ $('rev').onclick=()=>{
  const all=runs.flat();
  if(!all.length){$('list').textContent='この日は該当する撮影地がないよ。';return}
  for(const r of runs.filter(r=>r.length)){
-  L.polyline(r.map(o=>o.p),{color:'#d000ff',weight:5}).addTo(layer);
-  r.filter((o,i)=>i%10===0).forEach(o=>L.circleMarker(o.p,{color:'#d000ff',radius:5}).bindTooltip(clock(o.t)).on('click',()=>{setPlace(...o.p)}).addTo(layer));
+  L.polyline(r.map(o=>o.p),{color:'#d000ff',weight:5}).addTo(revl);
+  r.filter((o,i)=>i%10===0).forEach(o=>{
+   const box=document.createElement('div'),b=document.createElement('button'),t=document.createElement('div');
+   t.textContent=clock(o.t);b.textContent='ここを撮影地にする';b.style.width='auto';
+   b.onclick=()=>{map.closePopup();setPlace(...o.p)};box.append(t,b);
+   L.circleMarker(o.p,{color:'#d000ff',radius:8,bubblingMouseEvents:false}).bindPopup(box).addTo(revl);
+  });
  }
  map.fitBounds(all.map(o=>o.p));
- $('list').textContent='紫の線が撮影地の候補。点を押すと時刻が出て、撮影地になるよ。';
+ $('list').textContent='紫の線が撮影地の候補。点を押して「ここを撮影地にする」で決定。地図をタップして指定したいときは「📷 撮影地」に戻してね。';
+ const x=document.createElement('button');x.textContent='紫の線を消す';x.onclick=()=>{clear();setTap('me')};$('list').append(x);
 };
 
 function fit(){if(on&&map)map.fitBounds([me,tg],{padding:[60,60],maxZoom:16})}
-const clear=()=>{$('list').textContent=''};
+const clear=()=>{$('list').textContent='';if(revl)revl.clearLayers()};
+$('date').addEventListener('input',clear);
 // 地図上の切り替えボタン
 const box=document.createElement('div');box.className='tapsel';
-const taps=[['me','📷 撮影地'],['tg','🎯 ターゲット']].map(([v,t])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>setTap(v);box.append(b);return[v,b]});
+const taps=[['me','📷 撮影地'],['tg','🎯 ターゲット'],['move','✋ 移動']].map(([v,t])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>setTap(v);box.append(b);return[v,b]});
 function setTap(v){$('tap').value=v;for(const[k,b]of taps)b.setAttribute('aria-pressed',k===v)}
 setTap('me');
 let ctl;
@@ -463,6 +470,7 @@ function setMode(v){
   map.invalidateSize();
   for(const l of[marker,lines])v?l.remove():l.addTo(map);
   v?layer.addTo(map):layer.remove();
+  v?revl.addTo(map):revl.remove();
   v?ctl.addTo(map):ctl.remove();
  }
  window.draw();draw();fit();
