@@ -87,7 +87,7 @@ details{margin:6px 0}summary{color:var(--primary);cursor:pointer;padding:4px 0}
 <main>
 <div id="side">
 <div id="bar">
-<h1>太陽コンパス <small id="ver">v2.2（2026-12-31）</small></h1>
+<h1>太陽コンパス <small id="ver">v2.3（2026-12-31）</small></h1>
 <div id="modes"><button id="mC" aria-pressed="true">🌅 コンパス</button><button id="mP" aria-pressed="false">📷 撮影</button></div>
 <div class="inputs pho"><button id="star">★ 保存</button><button id="book">📁 一覧</button></div>
 <div id="tmsg" class="pho" role="status"></div>
@@ -140,6 +140,9 @@ details{margin:6px 0}summary{color:var(--primary);cursor:pointer;padding:4px 0}
 <dialog id="dlist">
 <div class="row tabs"><button id="tabP">撮影プラン</button><button id="tabT">ターゲット</button></div>
 <div id="items"></div>
+<div class="row"><button id="exp">📤 書き出し</button><button id="imp">📥 読み込み</button></div>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<div id="iomsg" role="status"></div>
 <div class="row"><button id="lclose">閉じる</button></div>
 </dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -468,8 +471,45 @@ function show(key){
  }));
  if(!list.length)$('items').textContent='まだ保存がないよ。';
 }
-$('book').onclick=()=>{show(tab);$('dlist').showModal()};
+$('book').onclick=()=>{$('iomsg').textContent='';show(tab);$('dlist').showModal()};
 $('tabP').onclick=()=>show('sunSaved');$('tabT').onclick=()=>show('sunTargets');
+// 端末間の受け渡し（書き出し・読み込み）
+$('exp').onclick=async()=>{
+ const data={app:'sun-compass',sunSaved:read('sunSaved',[]),sunTargets:read('sunTargets',[])};
+ const name=`sun-data-${new Date(Date.now()+324e5).toISOString().slice(0,10)}.json`,text=JSON.stringify(data,null,1);
+ const count=`撮影プラン${data.sunSaved.length}件、ターゲット${data.sunTargets.length}件`;
+ try{
+  const file=new File([text],name,{type:'application/json'});
+  if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});$('iomsg').textContent=`${count}を書き出したよ。`;return}
+ }catch(e){if(e.name==='AbortError')return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;a.click();
+ $('iomsg').textContent=`${count}を「${name}」に保存するよ。`;
+};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+ const f=$('file').files[0];if(!f)return;
+ try{
+  const data=JSON.parse(await f.text());
+  if(data.app!=='sun-compass')throw 0;
+  const num=v=>v!==''&&Number.isFinite(+v),point=v=>Array.isArray(v.tg)&&v.tg.length===2&&v.tg.every(num)&&num(v.H);
+  let added=0,skipped=0,failed=0;
+  for(const[key,prop]of[['sunSaved','label'],['sunTargets','name']]){
+   const list=read(key,[]);
+   for(const v of Array.isArray(data[key])?data[key]:[]){
+    if(!v||typeof v[prop]!=='string'||!point(v)||(key==='sunSaved'&&![v.lat,v.lng,v.alt].every(num))){failed++;continue}
+    // 中身が同じなら追加しない。名前だけ同じなら番号を付けて両方残す
+    const body=x=>JSON.stringify({...x,[prop]:''});
+    if(list.some(x=>body(x)===body(v))){skipped++;continue}
+    let n=v[prop],i=2;while(list.some(x=>x[prop]===n))n=`${v[prop]} (${i++})`;
+    list.push({...v,[prop]:n});added++;
+   }
+   if(!write(key,list))throw 1;
+  }
+  const keep=$('tg').value;targets();$('tg').value=keep;show(tab);
+  $('iomsg').textContent=`${added}件を追加したよ（登録済み${skipped}件${failed?`、読めないデータ${failed}件`:''}）。`;
+ }catch(e){$('iomsg').textContent=e===1?'この端末に保存できなかったよ。':'読み込めなかったよ。このアプリで書き出したファイルを選んでね。'}
+ $('file').value='';
+};
 $('sclose').onclick=()=>$('dsave').close();$('lclose').onclick=()=>$('dlist').close();
 function setMode(v){
  on=v;document.body.classList.toggle('photo',v);
