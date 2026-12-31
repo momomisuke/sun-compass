@@ -66,24 +66,50 @@ dialog button{width:auto}dialog input{width:100%}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}
 .row .name{flex:1;min-width:8em;text-align:left;background:var(--bg);color:var(--ink)}
 .tabs button{flex:1;background:var(--surface);color:var(--ink)}.tabs button[aria-pressed=true]{background:var(--primary);color:#fff}
+body:not(.photo) .pho{display:none!important}
+#bar{order:-3;display:grid;gap:6px;position:sticky;top:0;z-index:1100;background:var(--bg);padding-bottom:4px}
+#bar h1{order:0}#ver{font-size:.75rem;color:var(--muted);font-weight:normal}
+#tmsg{font-size:.85rem}
+#mapbox{order:-2}#tabs{order:-1;display:none;gap:6px}
+#tabs button{flex:1;width:auto;background:var(--surface);color:var(--ink)}
+#tabs button[aria-pressed=true]{background:var(--primary);color:#fff}
+#top{order:0}h2{font-size:1rem;margin:6px 0}
+details{margin:6px 0}summary{color:var(--primary);cursor:pointer;padding:4px 0}
+@media (max-width:600px){
+ body.photo #tabs{display:flex}
+ body.photo .g{display:none}
+ body.photo.t1 .g1,body.photo.t2 .g2,body.photo.t3 .g3{display:block}
+}
+@media (min-width:900px) and (orientation:landscape){#side #bar,#side #mapbox{order:0}}
 </style>
 </head>
 <body>
 <main>
 <div id="side">
-<h1>太陽コンパス</h1>
+<div id="bar">
+<h1>太陽コンパス <small id="ver">v2.0（2026-12-31）</small></h1>
 <div id="modes"><button id="mC" aria-pressed="true">🌅 コンパス</button><button id="mP" aria-pressed="false">📷 撮影</button></div>
-<section id="top">
-  <div class="inputs">
-    <label>地点を選ぶ<select id="place"><option value="">選択…</option></select></label>
-    <label>緯度<input id="lat" type="number" step="any" min="-90" max="90" value="35.6812"></label>
-    <label>経度<input id="lng" type="number" step="any" min="-180" max="180" value="139.7671"></label>
-    <label>標高 (m)<input id="alt" type="number" step="any" value="3"></label>
-    <label>日付<input id="date" type="date"></label>
-    <button id="here">現在地を使う</button>
-    <label style="width:100%">標高スライダー（0〜4000m）<input id="altR" type="range" min="0" max="4000" step="1" aria-label="標高"></label>
-  </div>
-  <div id="msg" role="status"></div>
+<div class="inputs pho"><button id="star">★ 保存</button><button id="book">📁 一覧</button></div>
+<div id="tmsg" class="pho" role="status"></div>
+</div>
+<div id="tabs" class="pho"><button data-t="1">条件</button><button data-t="2">調べる</button><button data-t="3">結果</button></div>
+<section class="g g1" id="top">
+<h2>📷 撮影地</h2><div class="inputs"><label>地点を選ぶ<select id="place"><option value="">選択…</option></select></label><button id="here">現在地を使う</button><label>標高 (m)<input id="alt" type="number" step="any" value="3"></label></div><details><summary>詳細</summary><div class="inputs"><label>緯度<input id="lat" type="number" step="any" min="-90" max="90" value="35.6812"></label><label>経度<input id="lng" type="number" step="any" min="-180" max="180" value="139.7671"></label><label style="width:100%">標高スライダー（0〜4000m）<input id="altR" type="range" min="0" max="4000" step="1" aria-label="標高"></label></div></details>
+<div id="msg" role="status"></div>
+<div class="pho"><h2>🎯 ターゲット</h2><div class="inputs"><label>ターゲット<select id="tg"></select></label></div><details id="tgd"><summary>詳細</summary><div class="inputs"><label>属性<select id="kind"><option value="bld">建物</option><option value="mt">山</option></select></label><label>先端の標高(m)<input id="H" type="number" value="351"></label><label>建物の高さ(m)<input id="bh" type="number" value="100"></label><input id="tap" type="hidden" value="me"></div></details></div>
+<h2>📅 基準日</h2><div class="inputs"><label>基準日<input id="date" type="date"></label></div>
+</section>
+<section class="g g2 pho">
+<h2>調べる</h2><div class="inputs"><button id="find">重なる日を検索（1年）</button><button id="rev">この日の撮影地を逆引き</button></div>
+<details><summary>詳細</summary><div class="inputs"><label>重なり方<select id="ov"><option value="1">先端に乗る</option><option value="0">中心が先端</option><option value="-1">先端のすぐ下</option></select></label><label>許容ずれ<select id="tol"><option value="0.15">厳しめ 0.15°</option><option value="0.3" selected>標準 0.3°</option><option value="1">ゆるめ 1°</option></select></label><label>逆引きの範囲<select id="rr"><option value="">自動</option><option value="3">3km</option><option value="5">5km</option><option value="10">10km</option><option value="20">20km</option><option value="50">50km</option><option value="100">100km</option></select></label></div></details>
+</section>
+<section class="g g3 pho">
+<h2>結果</h2>
+<div id="info"></div>
+<div id="list"></div>
+<svg id="pv" viewBox="0 0 360 240" role="img" aria-label="完成予想図"></svg>
+<div class="inputs"><label>焦点距離(35mm換算)<input id="f" type="number" value="300" min="14"></label></div>
+<small>高さは海抜。建物・地形・雲は考慮なし。太陽を直接見たり、光学ファインダーでのぞいたりしないでね。</small>
 </section>
 <section class="wide times cmp">
   <div>日の出<b id="rise"></b><span id="riseAz"></span></div>
@@ -97,9 +123,13 @@ dialog button{width:auto}dialog input{width:100%}
     <tr><th>天文（-18°）</th><td id="am18"></td><td id="pm18"></td></tr>
   </table>
 </section>
-<section id="photo">
-<div class="inputs"><button id="star">★ 保存</button><button id="book">📁 一覧</button>
-<div id="tmsg" role="status" style="width:100%;font-size:.85rem"></div></div>
+<section class="cmp">
+  <svg id="dial" viewBox="0 0 300 300" role="img" aria-label="太陽の通り道と方角"></svg>
+  <label><span id="now"></span><input id="time" type="range" min="0" max="1439"></label>
+</section>
+</div>
+<section id="mapbox"><div id="map"></div></section>
+</main>
 <dialog id="dsave">
 <label>名前<input id="nm" placeholder="例：築地大橋と東京タワー"></label>
 <div class="row"><button id="splan">撮影プランを保存</button><button id="starget">ターゲットだけ保存</button></div>
@@ -112,30 +142,6 @@ dialog button{width:auto}dialog input{width:100%}
 <div id="items"></div>
 <div class="row"><button id="lclose">閉じる</button></div>
 </dialog>
-<div class="inputs">
-<label>ターゲット<select id="tg"></select></label>
-<label>先端の標高(m)<input id="H" type="number" value="351"></label>
-<input id="tap" type="hidden" value="me">
-<label>属性<select id="kind"><option value="bld">建物</option><option value="mt">山</option></select></label>
-<label>建物の高さ(m)<input id="bh" type="number" value="100"></label>
-<label>重なり方<select id="ov"><option value="1">先端に乗る</option><option value="0">中心が先端</option><option value="-1">先端のすぐ下</option></select></label>
-<label>許容ずれ<select id="tol"><option value="0.15">厳しめ 0.15°</option><option value="0.3" selected>標準 0.3°</option><option value="1">ゆるめ 1°</option></select></label>
-<label>逆引きの範囲<select id="rr"><option value="">自動</option><option value="3">3km</option><option value="5">5km</option><option value="10">10km</option><option value="20">20km</option><option value="50">50km</option><option value="100">100km</option></select></label>
-<label>焦点距離(35mm換算)<input id="f" type="number" value="300" min="14"></label>
-<button id="find">重なる日を検索（1年）</button><button id="rev">この日の撮影地を逆引き</button>
-</div>
-<div id="info"></div>
-<svg id="pv" viewBox="0 0 360 240" role="img" aria-label="完成予想図"></svg>
-<div id="list"></div>
-<small>撮影地・高さ・開始日は上の欄を使うよ。高さは海抜。建物・地形・雲は考慮なし。太陽を直接見たり、光学ファインダーでのぞいたりしないでね。</small>
-</section>
-<section class="cmp">
-  <svg id="dial" viewBox="0 0 300 300" role="img" aria-label="太陽の通り道と方角"></svg>
-  <label><span id="now"></span><input id="time" type="range" min="0" max="1439"></label>
-</section>
-</div>
-<section id="mapbox"><div id="map"></div></section>
-</main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 const $=id=>document.getElementById(id), R=Math.PI/180;
@@ -407,7 +413,7 @@ async function ground(){
   $('bh').dataset.ground=e;draw();
  }catch{if(at===tg)$('tmsg').textContent='標高を取得できなかったので「先端の標高」を手で入力してね。'}
 }
-function setTarget(p){tg=p;$('tg').value='自由指定';delete $('bh').dataset.ground;clear();draw();ground()}
+function setTarget(p){$('tgd').open=true;tg=p;$('tg').value='自由指定';delete $('bh').dataset.ground;clear();draw();ground()}
 $('rr').onchange=clear;
 $('kind').onchange=()=>{clear();draw();if($('tg').value==='自由指定')ground()};
 $('bh').oninput=()=>{const g=$('bh').dataset.ground;if(g!==undefined&&$('kind').value==='bld')$('H').value=Math.round(+g+ +$('bh').value);clear();draw()};
@@ -484,6 +490,15 @@ const last=read('sunLast',null);
 if(last){load(last);if(map)map.setView([+last.lat,+last.lng],12)}
 return{draw,setTarget,get on(){return on},start:()=>setMode(read('sunMode',false))};
 })();
+// iPhone用のタブ
+const tabs=[...document.querySelectorAll('#tabs button')];
+function tab(n){
+ for(const i of[1,2,3])document.body.classList.toggle('t'+i,i===n);
+ for(const b of tabs)b.setAttribute('aria-pressed',+b.dataset.t===n);
+}
+for(const b of tabs)b.onclick=()=>tab(+b.dataset.t);
+for(const i of['find','rev'])$(i).addEventListener('click',()=>tab(3));
+tab(1);
 photo.start();
 </script>
 </body>
