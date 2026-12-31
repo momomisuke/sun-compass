@@ -87,7 +87,7 @@ details{margin:6px 0}summary{color:var(--primary);cursor:pointer;padding:4px 0}
 <main>
 <div id="side">
 <div id="bar">
-<h1>太陽コンパス <small id="ver">v2.1（2026-12-31）</small></h1>
+<h1>太陽コンパス <small id="ver">v2.2（2026-12-31）</small></h1>
 <div id="modes"><button id="mC" aria-pressed="true">🌅 コンパス</button><button id="mP" aria-pressed="false">📷 撮影</button></div>
 <div class="inputs pho"><button id="star">★ 保存</button><button id="book">📁 一覧</button></div>
 <div id="tmsg" class="pho" role="status"></div>
@@ -370,14 +370,14 @@ $('rev').onclick=()=>{
  const start=Date.parse($('date').value+'T00:00+09:00'),runs=[[],[]];
  for(let m=0;m<1440;m++){
   const t=start+m*6e4,s=psun(t,tg),d=s.alt>0&&distFor(s.alt- +$('ov').value*SR);
-  if(d&&d<=max&&(mt||s.alt<=30))runs[m<720?0:1].push({t,p:move(tg,s.az+180,d)});
+  if(d&&d<=max)runs[m<720?0:1].push({t,p:move(tg,s.az+180,d)});
  }
  draw();
  const all=runs.flat();
  if(!all.length){$('list').textContent='この日は該当する撮影地がないよ。';return}
  for(const r of runs.filter(r=>r.length)){
   L.polyline(r.map(o=>o.p),{color:'#d000ff',weight:5}).addTo(revl);
-  r.filter((o,i)=>i%(mt?10:5)===0).forEach(o=>{
+  r.filter((o,i)=>Math.round(o.t/6e4)%(mt?10:20)===0).forEach(o=>{
    const box=document.createElement('div'),b=document.createElement('button'),t=document.createElement('div');
    t.textContent=clock(o.t);b.textContent='ここを撮影地にする';b.style.width='auto';
    b.onclick=()=>{map.closePopup();setPlace(...o.p)};box.append(t,b);
